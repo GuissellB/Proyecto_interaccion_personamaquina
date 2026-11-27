@@ -81,13 +81,15 @@ Al guardar una ubicación, AgroSense la conserva en `config/cultivos.local.json`
 
 Los textos se construyen con reglas explícitas; no son diagnósticos generados por inteligencia artificial. Las mediciones provienen de la hoja y el pronóstico proviene de Open-Meteo. La tarjeta **«¿Qué está pasando con tu cultivo?»** resume la última lectura del cultivo seleccionado, sus problemas de calidad y su antigüedad. Si más de una fila comparte la fecha y hora más reciente, no se elige una arbitrariamente. Una lectura de más de cinco minutos se marca como antigua: sus valores describen ese momento, no necesariamente la condición actual.
 
-Los estados visibles de las tres tarjetas tienen este significado:
+En la aplicación, el botón **«ⓘ Criterios»** explica estos avisos en palabras sencillas. Cada tarjeta también permite desplegar el motivo de su estado. Los estados visibles son:
 
 | Estado en pantalla | Qué significa |
 | --- | --- |
-| **Revisar** | Una regla detectó una señal que merece atención. No confirma por sí sola un problema agronómico. |
-| **Sin alerta** | La regla concreta no se activó con los datos disponibles. No garantiza que no exista otro riesgo. |
-| **Por verificar** | Faltan datos utilizables o todavía no hay un criterio configurado para clasificar el cultivo. |
+| **Conviene revisar** | Una regla encontró una señal que merece atención. No confirma por sí sola que exista un problema en el cultivo. |
+| **Sin aviso** | Esa regla no se activó con los datos disponibles. No garantiza que no exista otro riesgo. |
+| **No se pudo evaluar** | Faltan datos claros o todavía no hay un valor configurado para ese cultivo. |
+
+En palabras simples, **«¿Qué está pasando?»** cuenta qué registró la última medición y si los datos tienen alguna limitación. **Riego** interpreta la última lectura del suelo; **Sequedad** compara cómo cambió esa lectura; y **Calor** revisa las temperaturas medidas o previstas. «Poca humedad» y «suelo húmedo» son estimaciones provisionales del sensor, no porcentajes de agua.
 
 ### Riego
 
@@ -95,10 +97,10 @@ Se interpreta la señal digital más reciente del suelo. Para esta entrega, el c
 
 | Lectura ADC | Interpretación provisional | Estado mostrado |
 | --- | --- | --- |
-| 1–1365 | Señal compatible con suelo más húmedo | Sin alerta |
-| 1366–2729 | Franja intermedia | Sin alerta |
-| 2730–4094 | Señal compatible con suelo más seco | Revisar |
-| 0, 4095, faltante, ambiguo o inválido | No se clasifica | Por verificar |
+| 1–1365 | Señal compatible con suelo más húmedo | Sin aviso |
+| 1366–2729 | Franja intermedia | Sin aviso |
+| 2730–4094 | Señal compatible con suelo más seco | Conviene revisar |
+| 0, 4095, faltante, ambiguo o inválido | No se clasifica | No se pudo evaluar |
 
 Si la lectura es antigua, la app conserva su interpretación y muestra su fecha; no la presenta como condición actual. No utiliza el pronóstico de lluvia para esta tarjeta y no calcula una cantidad de agua.
 
@@ -110,15 +112,15 @@ Fuentes: [ADC de Arduino-ESP32 — Espressif](https://docs.espressif.com/project
 
 La tarjeta analiza la dirección de la señal del suelo durante el tramo continuo más reciente. Separa las sesiones cuando detecta una interrupción larga. Para comparar, necesita al menos **seis lecturas válidas durante veinte minutos** y contrasta los promedios del primer y último tercio del tramo:
 
-- Si las cuentas suben, la señal apunta a menos humedad: **Revisar**.
-- Si bajan, apunta a más humedad; si quedan parecidas, la señal se mantuvo estable: **Sin alerta**.
-- Si faltan lecturas, el tramo es demasiado corto o la última lectura es ambigua/saturada: **Por verificar**.
+- Si las cuentas suben, el sensor sugiere que el suelo se seca: **Conviene revisar**.
+- Si bajan, el sensor sugiere más humedad; si quedan parecidas, la lectura se mantuvo estable: **Sin aviso**.
+- Si faltan lecturas, el tramo es demasiado corto o la lectura no es clara: **No se pudo evaluar**.
 
 La tendencia no diagnostica sequía. Usa la misma interpretación provisional del sensor que la tarjeta de riego y muestra el tramo temporal analizado.
 
 ### Calor
 
-Se consideran la lectura del sensor solo si es reciente y válida, y las horas futuras disponibles de un pronóstico vigente. La app toma la temperatura más alta entre esas fuentes. Para **tomate**, 35 °C o más activa **Revisar**; si los datos son utilizables y el máximo queda por debajo, muestra **Sin alerta**. Si faltan ambas fuentes o se selecciona un cultivo que no tiene umbral configurado, muestra **Por verificar**. Un pronóstico de más de dos horas de antigüedad no se usa para esta regla.
+Se consideran la lectura del sensor solo si es reciente y válida, y las horas futuras disponibles de un pronóstico vigente. La app toma la temperatura más alta entre esas fuentes. Para **tomate**, 35 °C o más activa **Conviene revisar**; si los datos son utilizables y el máximo queda por debajo, muestra **Sin aviso**. Si faltan ambas fuentes o se selecciona un cultivo que no tiene umbral configurado, muestra **No se pudo evaluar**. Un pronóstico de más de dos horas de antigüedad no se usa para esta regla.
 
 El valor de 35 °C es un criterio orientativo simplificado para esta entrega, no un límite universal: la FAO muestra rangos máximos que varían según etapa del tomate y advierte que son indicativos. La guía de temperatura y humedad del tomate del gráfico (21–27 °C y 65–75 %) es solo comparación visual; estar fuera de ella no activa por sí mismo esta tarjeta. La recomendación de sombra temporal y posponer poda se inspira en guías universitarias de extensión.
 
