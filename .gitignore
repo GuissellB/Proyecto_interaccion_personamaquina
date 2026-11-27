@@ -1,0 +1,21 @@
+# Entorno y archivos generados
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Configuración privada y credenciales (no guardar claves en el proyecto)
+config/*.local.toml
+config/*.local.json
+config/.*.tmp
+.env
+.env.*
+!.env.example
+.streamlit/secrets.toml
+credentials/
+secrets/
+*credentials*.json
+*service-account*.json
+*service_account*.json
+*.pem
+*.key

@@ -1,0 +1,7 @@
+# Copia este archivo como sheets.local.toml sin sobrescribir uno existente.
+# El ID es el texto entre /d/ y /edit en el enlace de Google Sheets.
+[sheets]
+spreadsheet_id = "REEMPLAZAR_ID"
+worksheet = "REEMPLAZAR_PESTANA"
+# Primera prueba limitada: encabezado y hasta 20 mediciones; ajustar tras verificar.
+cells = "A1:F21"
