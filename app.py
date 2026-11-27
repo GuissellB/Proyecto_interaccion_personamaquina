@@ -256,7 +256,40 @@ def render_forecast(forecast: Forecast | None, profile, error: str, now: pd.Time
 
 
 def render_decisions(data: pd.DataFrame, forecast: Forecast | None, now: pd.Timestamp, crop: str):
-    st.markdown("### Análisis y recomendaciones")
+    title_column, help_column = st.columns([5, 1], vertical_alignment="center")
+    with title_column:
+        st.markdown("### Análisis y recomendaciones")
+    with help_column:
+        with st.popover("ⓘ Criterios", help="Consulta cómo se preparan los avisos."):
+            st.markdown("#### ¿Cómo llegamos a estos avisos?")
+            st.caption("AgroSense compara las mediciones y el pronóstico con algunos criterios. Son orientaciones, no diagnósticos. «Sin aviso» solo significa que esa regla no se activó.")
+
+            st.markdown("**Qué está pasando**")
+            st.write("Resume la medición más reciente, cuándo se tomó y si hay datos que conviene revisar. Una lectura antigua describe ese momento; no confirma cómo está el cultivo ahora.")
+            st.markdown("**Riego**")
+            st.write("Compara la lectura del sensor del suelo con tres franjas provisionales. La franja asociada con menos humedad muestra un aviso; las otras no lo activan. El sensor todavía no está calibrado para este suelo.")
+            with st.expander("Ver los valores usados para el suelo"):
+                st.write("En esta versión, de 2730 a 4094 se interpreta como posible poca humedad; de 1 a 1365, como posible suelo húmedo; y los valores intermedios quedan entre ambas franjas. El 0, el máximo 4095 y las lecturas faltantes o dudosas no se clasifican.")
+                st.caption("Estos cortes dividen provisionalmente la escala del prototipo. No son porcentajes de agua ni límites calibrados para este terreno.")
+
+            st.markdown("**Sequedad**")
+            st.write("Compara varias lecturas del tramo reciente. Si el número del sensor sube, puede ser una señal de que el suelo se está secando. Esto describe un cambio; no confirma una sequía.")
+            with st.expander("¿Cuándo hay suficientes lecturas?"):
+                st.write("Se necesitan al menos 6 lecturas válidas repartidas durante 20 minutos o más, sin una interrupción larga entre ellas. Si no se cumple, AgroSense indica que aún no puede evaluar el cambio.")
+
+            st.markdown("**Calor**")
+            st.write("Revisa la temperatura reciente del sensor y la del pronóstico. Para tomate, muestra un aviso desde 35 °C. Es una referencia orientativa; otros cultivos aún no tienen un límite configurado.")
+            with st.expander("¿Qué datos de temperatura se usan?"):
+                st.write("Se toma la temperatura más alta disponible entre una lectura reciente del sensor y un pronóstico consultado en las últimas 2 horas. Si no hay datos utilizables, o el cultivo no tiene un valor configurado, no se puede evaluar.")
+                st.caption("El valor de 35 °C es una regla simplificada para este prototipo, no un límite universal para todas las variedades o etapas del tomate.")
+
+            with st.expander("¿De dónde salen estas referencias?"):
+                st.markdown("- [Documentación de lectura del ESP32](https://docs.espressif.com/projects/arduino-esp32/en/latest/api/adc.html)")
+                st.markdown("- [Guía de calibración para un sensor capacitivo de suelo](https://wiki.dfrobot.com/sen0193/docs/18037)")
+                st.markdown("- [Referencias de cultivo de tomate de la FAO](https://www.fao.org/4/a1374s/a1374s02.pdf)")
+                st.markdown("- [Datos del pronóstico de Open-Meteo](https://open-meteo.com/)")
+                st.caption("La hoja no confirma el modelo exacto del sensor instalado. Por eso, la interpretación del suelo y algunos valores siguen siendo provisionales.")
+
     category = {
         "¿Hace falta regar?": "Riego",
         "¿La humedad del suelo está cambiando?": "Sequedad",
@@ -265,7 +298,7 @@ def render_decisions(data: pd.DataFrame, forecast: Forecast | None, now: pd.Time
     order = ("Riego", "Sequedad", "Calor")
     items = sorted(build_decisions(data, forecast, now, crop), key=lambda item: order.index(category.get(item.question, "Calor")))
     columns = st.columns(3, gap="small", vertical_alignment="top")
-    state_labels = {"attention": ("Revisar", "attention"), "calm": ("Sin alerta", "calm"), "neutral": ("Por verificar", "neutral")}
+    state_labels = {"attention": ("Conviene revisar", "attention"), "calm": ("Sin aviso", "calm"), "neutral": ("No se pudo evaluar", "neutral")}
     for index, (column, item) in enumerate(zip(columns, items)):
         label = category.get(item.question, "Campo")
         state, tone = state_labels.get(item.tone, state_labels["neutral"])
@@ -274,13 +307,51 @@ def render_decisions(data: pd.DataFrame, forecast: Forecast | None, now: pd.Time
             st.markdown(f"#### {label}")
             st.html(f'<span class="analysis-status {tone}">{state}</span>')
             st.markdown("**¿Qué detectamos?**")
-            st.markdown(f"**{item.title}.**")
+            st.markdown(f"**{plain_decision_title(item)}.**")
             st.write(reason_preview)
             st.markdown("**¿Qué hacer?**")
             st.write(item.action)
-            with st.expander("Ver por qué y consultar el criterio"):
+            detail_title = {
+                "attention": "¿Por qué aparece este aviso?",
+                "calm": "¿Cómo se decidió?",
+                "neutral": "¿Por qué no se pudo evaluar?",
+            }.get(item.tone, "¿Cómo se decidió?")
+            with st.expander(detail_title):
                 st.write(item.reason)
-                st.caption(item.source)
+                st.caption(plain_source(item.source))
+
+
+def plain_decision_title(item) -> str:
+    """Replace rule-engine wording with short phrases suited to the dashboard."""
+    replacements = {
+        "No se puede estimar con esta lectura": "Faltan datos claros del suelo",
+        "Poca humedad según la última lectura": "La lectura sugiere poca humedad",
+        "Suelo húmedo según la última lectura": "La lectura sugiere suelo húmedo",
+        "Humedad intermedia estimada": "Lectura entre las dos franjas",
+        "Faltan datos actuales de temperatura": "Faltan datos recientes de temperatura",
+        "Riesgo de calor sin clasificar": "Aún no hay una regla para este cultivo",
+        "Calor alto para tomate": "Temperatura alta para tomate",
+        "Sin señal de calor alto en los datos disponibles": "No se activó el aviso por calor",
+        "Aún no hay un tramo continuo para comparar": "Aún faltan lecturas para comparar",
+        "La señal apunta a menos humedad": "El sensor sugiere que el suelo se seca",
+        "La señal apunta a más humedad": "El sensor sugiere más humedad",
+        "La humedad estimada se mantuvo similar": "La lectura del suelo se mantuvo parecida",
+    }
+    return replacements.get(item.title, item.title)
+
+
+def plain_source(source: str) -> str:
+    """Present evidence labels without sensor or data-quality jargon."""
+    replacements = {
+        "Sensor capacitivo · interpretación orientativa": "Lectura del sensor del suelo · estimación provisional",
+        "Calidad de la lectura": "Lectura del sensor",
+        "Disponibilidad de datos": "Datos disponibles",
+        "Sensor y/o pronóstico": "Sensor y pronóstico del tiempo",
+        "Tomate · FAO y extensión universitaria": "Referencias sobre el tomate",
+        "Tomate · criterio orientativo, no diagnóstico": "Referencia orientativa para tomate",
+        "Historial del sensor": "Mediciones guardadas",
+    }
+    return replacements.get(source, source)
 
 
 def render_what_is_happening(data: pd.DataFrame, now: pd.Timestamp):
@@ -300,10 +371,10 @@ def render_what_is_happening(data: pd.DataFrame, now: pd.Timestamp):
             soil_signal = latest["humedad_suelo_adc"]
             soil = interpret_soil(soil_signal)
             if pd.notna(soil_signal):
-                sentences.append(f"La señal del suelo fue de {float(soil_signal):.0f} cuentas; la interpretación provisional indica «{soil.label.lower()}».")
+                sentences.append(f"El sensor del suelo sugiere «{soil.label.lower()}».")
             st.write(" ".join(sentences) if sentences else "Esta lectura no tiene datos suficientes para resumir las condiciones del cultivo.")
             if latest["problemas"]:
-                st.caption("Calidad por revisar: " + issue_text(latest) + ".")
+                st.caption("Hay datos de esta lectura que conviene revisar: " + issue_text(latest) + ".")
     with limitation:
         if timestamp is None:
             st.warning("Fecha por revisar")
@@ -312,7 +383,7 @@ def render_what_is_happening(data: pd.DataFrame, now: pd.Timestamp):
             st.warning(f"Lectura antigua · {age}. No confirma el estado actual.")
         else:
             st.success("Lectura reciente")
-    st.caption("La señal del suelo aún no está calibrada para este montaje: su interpretación es orientativa y no es un porcentaje de agua.")
+    st.caption("La lectura del suelo es aproximada porque el sensor todavía no se ha ajustado para este lugar. No es un porcentaje de agua.")
 
 
 def render_trend_preview(data: pd.DataFrame):

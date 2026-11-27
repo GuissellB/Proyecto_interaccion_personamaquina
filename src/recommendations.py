@@ -55,25 +55,24 @@ def build_decisions(data: pd.DataFrame, forecast: Forecast | None, now: pd.Times
     current_forecast = forecast is not None and -pd.Timedelta(minutes=5) <= now - forecast.fetched_at <= pd.Timedelta(hours=2)
     soil = interpret_soil(row["humedad_suelo_adc"] if row is not None else pd.NA)
     if soil.state == "unknown":
-        irrigation = Decision("¿Hace falta regar?", "No se puede estimar con esta lectura",
-                              "La lectura del suelo está ausente, ambigua o fuera de la escala esperada.",
+        irrigation = Decision("¿Hace falta regar?", "Faltan datos claros del suelo",
+                              "No hay una lectura clara del suelo que podamos usar.",
                               "No se emite una sugerencia de riego para esta medición.", "neutral", "Calidad de la lectura")
     else:
         date_text = timestamp.strftime("%d/%m/%Y %H:%M") if timestamp is not None else "fecha no disponible"
         age_text = "" if recent else f" La lectura es del {date_text}; es una referencia de ese momento, no confirma la condición actual."
-        count = float(row["humedad_suelo_adc"])
         if soil.state == "dry":
-            irrigation = Decision("¿Hace falta regar?", "Poca humedad según la última lectura",
-                                  f"El sensor registró {count:.0f} cuentas; en este modelo, una señal alta apunta a suelo más seco.{age_text}",
+            irrigation = Decision("¿Hace falta regar?", "La lectura sugiere poca humedad",
+                                  f"La lectura quedó en la franja que este modelo asocia con suelo más seco.{age_text}",
                                   "Para esa condición, se sugiere regar al pie del cultivo. Esta lectura no define una cantidad de agua.", "attention", "Sensor capacitivo · interpretación orientativa")
         elif soil.state == "wet":
-            irrigation = Decision("¿Hace falta regar?", "Suelo húmedo según la última lectura",
-                                  f"El sensor registró {count:.0f} cuentas; en este modelo, una señal baja apunta a suelo más húmedo.{age_text}",
+            irrigation = Decision("¿Hace falta regar?", "La lectura sugiere suelo húmedo",
+                                  f"La lectura quedó en la franja que este modelo asocia con suelo más húmedo.{age_text}",
                                   "Puedes posponer el riego mientras las nuevas lecturas mantengan esta señal.", "calm", "Sensor capacitivo · interpretación orientativa")
         else:
-            irrigation = Decision("¿Hace falta regar?", "Humedad intermedia estimada",
-                                  f"El sensor registró {count:.0f} cuentas, en la franja intermedia del modelo.{age_text}",
-                                  "No hay una señal clara para aumentar o suspender el riego.", "calm", "Sensor capacitivo · interpretación orientativa")
+            irrigation = Decision("¿Hace falta regar?", "Lectura entre las dos franjas",
+                                  f"La lectura quedó entre las franjas que el modelo asocia con suelo más seco o más húmedo.{age_text}",
+                                  "Con esta lectura no se puede decidir si conviene regar o esperar.", "calm", "Sensor capacitivo · interpretación orientativa")
 
     heat_values = []
     if recent and row is not None and bool(row["apta_ambiente"]):
@@ -84,35 +83,44 @@ def build_decisions(data: pd.DataFrame, forecast: Forecast | None, now: pd.Times
             peak = future.loc[future["temperatura_c"].idxmax()]
             heat_values.append((float(peak["temperatura_c"]), f"previstos el {peak['fecha_hora'].strftime('%d/%m a las %H:%M')}"))
     if not heat_values:
-        heat = Decision("¿Puede afectarle el calor?", "Faltan datos actuales de temperatura",
-                        "No hay una lectura reciente ni un pronóstico utilizable.",
+        heat = Decision("¿Puede afectarle el calor?", "Faltan datos recientes de temperatura",
+                        "No hay una lectura reciente del sensor ni un pronóstico actualizado para revisar.",
                         "La evaluación se actualizará al recuperar una de esas fuentes.", "neutral", "Disponibilidad de datos")
     else:
         value, when = max(heat_values)
         formatted = f"{value:.1f}".replace(".", ",")
         if crop.strip().casefold() != "tomate":
-            heat = Decision("¿Puede afectarle el calor?", "Riesgo de calor sin clasificar",
-                            f"Máxima disponible: {formatted} °C, {when}.",
-                            "Este cultivo todavía no tiene un umbral de calor respaldado en la aplicación.", "neutral", "Sensor y/o pronóstico")
+            heat = Decision("¿Puede afectarle el calor?", "Aún no hay una regla para este cultivo",
+                            f"El dato más alto disponible fue {formatted} °C, {when}.",
+                            "Todavía no tenemos un valor de referencia para evaluar el calor en este cultivo.", "neutral", "Sensor y/o pronóstico")
         elif value >= TOMATO_REFERENCE.heat_alert:
-            heat = Decision("¿Puede afectarle el calor?", "Calor alto para tomate",
-                            f"Hay {formatted} °C {when}. Desde {TOMATO_REFERENCE.heat_alert:g} °C puede afectarse el desarrollo; depende también de la variedad y la duración.",
+            heat = Decision("¿Puede afectarle el calor?", "Temperatura alta para tomate",
+                            f"La temperatura llegó a {formatted} °C {when}. Desde {TOMATO_REFERENCE.heat_alert:g} °C usamos un aviso orientativo; el efecto también depende de la variedad y del tiempo expuesto.",
                             "Usar sombra temporal en las horas de mayor calor y posponer la poda durante el episodio.", "attention", "Tomate · FAO y extensión universitaria")
         else:
-            heat = Decision("¿Puede afectarle el calor?", "Sin señal de calor alto en los datos disponibles",
-                            f"La mayor temperatura disponible es {formatted} °C, {when}; no alcanza el criterio orientativo de {TOMATO_REFERENCE.heat_alert:g} °C para tomate.",
+            heat = Decision("¿Puede afectarle el calor?", "No se activó el aviso por calor",
+                            f"La temperatura más alta fue {formatted} °C, {when}; no llegó a {TOMATO_REFERENCE.heat_alert:g} °C, el valor de aviso orientativo para tomate.",
                             "No se propone una medida adicional por calor con estos datos.", "calm", "Tomate · criterio orientativo, no diagnóstico")
 
     trend = summarize_soil(data)
     if not trend["available"]:
-        signal_trend = Decision("¿La humedad del suelo está cambiando?", "Aún no hay un tramo continuo para comparar",
-                                "Se necesitan varias lecturas válidas en un mismo tramo.",
+        signal_trend = Decision("¿La humedad del suelo está cambiando?", "Aún faltan lecturas para comparar",
+                                "Necesitamos al menos 6 lecturas claras a lo largo de 20 minutos o más.",
                                 "El historial mostrará el cambio con este modelo orientativo.", "neutral", "Historial del sensor")
     else:
-        phrases = {"drying": "la señal apunta a menos humedad", "wetting": "la señal apunta a más humedad", "stable": "la humedad estimada se mantuvo similar"}
-        message = f"{phrases[trend['direction']]} en el último tramo registrado ({trend['start'].strftime('%d/%m %H:%M')}–{trend['end'].strftime('%d/%m %H:%M')})."
-        action = "La tendencia describe ese tramo y no diagnostica sequía." if not recent else "La tendencia orienta sobre el suelo; no diagnostica sequía."
-        signal_trend = Decision("¿La humedad del suelo está cambiando?", phrases[trend["direction"]].capitalize(), message,
+        phrases = {
+            "drying": "El sensor sugiere que el suelo se seca",
+            "wetting": "El sensor sugiere más humedad",
+            "stable": "La lectura del suelo se mantuvo parecida",
+        }
+        explanations = {
+            "drying": "El número del sensor fue subiendo; en este modelo eso puede indicar que el suelo se está secando.",
+            "wetting": "El número del sensor fue bajando; en este modelo eso puede indicar más humedad en el suelo.",
+            "stable": "El número del sensor se mantuvo parecido durante este tramo.",
+        }
+        message = f"{explanations[trend['direction']]} Tramo revisado: {trend['start'].strftime('%d/%m %H:%M')}–{trend['end'].strftime('%d/%m %H:%M')}."
+        action = "Este cambio describe las lecturas; por sí solo no confirma una sequía."
+        signal_trend = Decision("¿La humedad del suelo está cambiando?", phrases[trend["direction"]], message,
                                 action, "attention" if trend["direction"] == "drying" else "calm", "Sensor capacitivo · interpretación orientativa")
     return [irrigation, heat, signal_trend]
 
